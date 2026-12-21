@@ -1100,6 +1100,7 @@ async def test_restore_applies_egress_before_connecting_relay(monkeypatch):
     class FakeHarness:
         SUPPORTS_MEMORY_RESTORE = True
         SUPPORTS_TOOL_INTERCEPTION = False
+        RUNS_IN_PROCESS = False
         replay_view = None
         config = SimpleNamespace(id="bash", name="bash")
 

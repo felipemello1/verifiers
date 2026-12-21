@@ -866,8 +866,16 @@ class Rollout:
                             }
                         )
                     if not self._session.stopped:
+                        # TODO: give an in-process harness host URLs for its tool
+                        # servers too. `serve_tools` builds them for the runtime, so
+                        # Docker's do not work from this process.
+                        session_base = (
+                            self._session.loopback_url
+                            if self.harness.RUNS_IN_PROCESS
+                            else harness_base
+                        )
                         session_kwargs = (
-                            {"tool_interception_url": f"{harness_base}/tool"}
+                            {"tool_interception_url": f"{session_base}/tool"}
                             if self.harness.SUPPORTS_TOOL_INTERCEPTION
                             and (
                                 self._session.request_interceptors
@@ -879,7 +887,7 @@ class Rollout:
                             self.route.ctx,
                             self.trace,
                             self._agent_runtime,
-                            self._endpoint,
+                            f"{session_base}/v1",
                             self._secret,
                             self._urls,
                             harness_data,

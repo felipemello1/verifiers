@@ -78,6 +78,7 @@ Class-level capability flags declare which optional features your harness implem
 - `SUPPORTS_MEMORY_RESTORE`: indicates that a box restored from a memory snapshot continues the harness (`agent.checkpoint`). The program must run as a job of the box that the host only waits for (`runtime.run(..., program=current_program.get())`), keep no connection to the host open, and reach the host only through the endpoint it was given: the box's relay follows a restored box to its new interception server.
 - `SUPPORTS_SKILLS`: indicates that the harness calls `install_skills` to copy configured skills into the directory where the program discovers them.
 - `SUPPORTS_TOOL_INTERCEPTION`: indicates that the harness checks tool calls against the rollout's tool gate (`tool_interception_url`) before executing them.
+- `RUNS_IN_PROCESS`: indicates that `launch` runs the agent loop in the verifiers process and only sends commands to the runtime. `endpoint` and `tool_interception_url` are then loopback URLs on the evaluator host, which work on every runtime. `mcp_urls` are still the ones a program inside the runtime uses.
 
 When wiring MCP servers into a program, pass the per-server request headers from `self.config.resolve_mcp_headers(mcp_urls)`. Tunneled host MCP servers require those bearer credentials.
 
