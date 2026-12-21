@@ -95,7 +95,7 @@ class Harness(ABC, Generic[ConfigT]):
     in-house loops (`bash`, `null`) override to False."""
     RUNS_IN_PROCESS: ClassVar[bool] = False
     """Whether `launch` runs the agent loop in this process and sends only commands to the
-    runtime. `endpoint` is then the interception server's loopback URL on this host;
+    runtime. `endpoint` and `tool_interception_url` are then loopback URLs on this host;
     `mcp_urls` are still the ones a program inside the runtime uses."""
 
     SUPPORTS_MEMORY_RESTORE: ClassVar[bool] = False

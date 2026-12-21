@@ -17,8 +17,20 @@ from verifiers.v1.runtimes.egress import EgressProxy, NetworkPolicy
 class InProcessHarness(vf.Harness):
     RUNS_IN_PROCESS = True
     NEEDS_CONTAINER = False
+    SUPPORTS_TOOL_INTERCEPTION = True
 
-    async def launch(self, ctx, trace, runtime, endpoint, secret, mcp_urls, data):
+    async def launch(
+        self,
+        ctx,
+        trace,
+        runtime,
+        endpoint,
+        secret,
+        mcp_urls,
+        data,
+        tool_interception_url=None,
+    ):
+        trace.info["urls"] = [endpoint, tool_interception_url]
         async with httpx.AsyncClient(trust_env=False) as client:
             await client.post(
                 f"{endpoint}/chat/completions",
@@ -32,7 +44,8 @@ class InProcessHarness(vf.Harness):
 
 
 class RefusingTask(vf.Task):
-    """Refuses the first model call, so a call that arrives needs no model behind it."""
+    """Refuses the first model call, so a call that arrives needs no model behind it. The
+    hook also makes the rollout hand out its tool gate."""
 
     @vf.stop
     async def call_arrived(self, request: vf.Request) -> bool:
@@ -65,3 +78,5 @@ async def test_in_process_harness_reaches_the_interception_server(monkeypatch, r
 
     assert trace.ok, trace.errors
     assert trace.stop_condition == "call_arrived"
+    loopback = f"http://127.0.0.1:{server.port}"
+    assert trace.info["urls"] == [f"{loopback}/v1", f"{loopback}/tool"]

@@ -866,9 +866,8 @@ class Rollout:
                             }
                         )
                     if not self._session.stopped:
-                        # TODO: give an in-process harness host URLs for its tool
-                        # servers too. `serve_tools` builds them for the runtime, so
-                        # Docker's do not work from this process.
+                        # An in-process harness calls the server from the host, where the
+                        # runtime's route to it may not work.
                         session_base = (
                             self._session.loopback_url
                             if self.harness.RUNS_IN_PROCESS
@@ -889,6 +888,9 @@ class Rollout:
                             self._agent_runtime,
                             f"{session_base}/v1",
                             self._secret,
+                            # TODO: give an in-process harness host URLs for its tool
+                            # servers, so that it can use them on Docker. `serve_tools`
+                            # has to build a second set, and no such harness uses MCP yet.
                             self._urls,
                             harness_data,
                             **session_kwargs,
