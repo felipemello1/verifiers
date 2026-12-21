@@ -192,12 +192,15 @@ async def test_grading_twice_in_a_closed_interaction_keeps_the_solver_state(
 ):
     """The trace is complete once closed, but its cleanup runs when the block ends."""
     task = StateTask(tmp_path)
-    async with make_agent() as agent, agent.provision(task) as runtime:
-        async with agent.interaction(task, runtime=runtime) as interaction:
-            await interaction.close()
-            for _ in range(2):
-                await grade_in_a_new_box(task, interaction.trace, runtime)
-                assert interaction.trace.reward == 1.0
+    async with (
+        make_agent() as agent,
+        agent.provision(task) as runtime,
+        agent.interaction(task, runtime=runtime) as interaction,
+    ):
+        await interaction.close()
+        for _ in range(2):
+            await grade_in_a_new_box(task, interaction.trace, runtime)
+            assert interaction.trace.reward == 1.0
     assert not list(tmp_path.iterdir())
 
 
