@@ -413,16 +413,18 @@ async def _run_check(task: Task, config: ValidateConfig, mode: str) -> ResultRow
         exc = e
     finally:
         try:
-            if deployment is not None:
-                await deployment.close()
-            else:
-                await backend.stop()
+            try:
+                if deployment is not None:
+                    await deployment.close()
+                else:
+                    await backend.stop()
+            finally:
+                if trace is not None:
+                    await cleanup_task(task, trace)
         except Exception:
             logger.warning(
                 "runtime teardown failed (task %s)", task.data.idx, exc_info=True
             )
-        if trace is not None:
-            await cleanup_task(task, trace)
     row = _row(task, mode, valid, exc, start)
     if mode == "noop":
         rewards = trace.rewards if trace is not None else {}

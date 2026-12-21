@@ -322,9 +322,6 @@ async def grade_task(
                 raise TimeoutError("scoring budget exhausted")
             async with AsyncExitStack() as stack:
                 grader, result = copy.deepcopy(task), _copy_trace_for_grading(trace)
-                if not staged:
-                    # Staging runs `setup` on this copy too.
-                    stack.push_async_callback(cleanup_task, grader, result)
                 async with (
                     asyncio.timeout_at(deadline),
                     asyncio.timeout(timeouts.setup),
@@ -339,6 +336,9 @@ async def grade_task(
                     runtime = bind_scoring_env(runtime, policy)
                     await runtime.backend.prepare_setup()
                     if not staged:
+                        # `cleanup_task` cleans this copy with the rollout, since both may
+                        # use the same host state until then.
+                        trace._grading_setups.append((grader, result))
                         await stage_verifier(grader, result, runtime)
                     else:
                         if staged_state is not None:
@@ -377,6 +377,9 @@ async def grade_task(
                             if key in result.info
                         }
                     )
+                # The solver's state may name what its own `setup` made (`cleanup_task`).
+                if trace._solver_state is None:
+                    trace._solver_state = trace.state
                 # Cleanup failure must not discard an authoritative completed score.
                 trace.state, trace.rewards, trace.metrics, trace.dropped = (
                     result.state,
@@ -448,4 +451,9 @@ async def grade_submission(
         trace.record_error(error)
         raise
     finally:
-        await deployment.close()
+        try:
+            await deployment.close()
+        finally:
+            # The rollout of a completed trace already ran its cleanup.
+            if trace.is_completed:
+                await cleanup_task(task, trace)

@@ -899,12 +899,13 @@ class Agent:
         params = self._rollout_params(task, runtime, dict(tools or {}), route)
         attempt = 0
 
-        def minted(new: Trace) -> None:
-            # Known before the attempt's first await, so a cancelled one is cleaned up too.
+        def minted(new_trace: Trace) -> None:
+            # Record the new trace as soon as it exists, so that a cancelled attempt is
+            # cleaned up too.
             nonlocal trace
-            trace = new
+            trace = new_trace
             if on_trace is not None:
-                on_trace(new)
+                on_trace(new_trace)
 
         with scope(trace=short_id(trace_id), agent=self._log_name):
             try:
