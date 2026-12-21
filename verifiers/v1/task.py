@@ -432,6 +432,7 @@ async def cleanup_task(task: Task, trace: Trace) -> None:
     setups = [*trace._grading_setups, (task, solver_trace)]
     trace._grading_setups.clear()
     trace._solver_state = None
+    trace._cleaned_up = True
 
     async def clean() -> None:
         for setup_task, setup_trace in setups:

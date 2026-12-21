@@ -167,6 +167,40 @@ async def test_isolated_grading_keeps_the_solver_state(
     assert not list(tmp_path.iterdir())
 
 
+async def grade_in_a_new_box(task, trace, runtime) -> None:
+    scoring = vf.ScoringConfig(mode="isolated")
+    await vf.grade_submission(task, trace, runtime, scoring=scoring)
+
+
+async def test_grading_from_finalize_keeps_the_solver_state(tmp_path, isolated_grading):
+    """The rollout still scores after its own `finalize` graded the submission."""
+
+    class GradingTask(TraceIdTask):
+        async def finalize(self, trace: vf.Trace, runtime: vf.Runtime) -> None:
+            await super().finalize(trace)
+            await grade_in_a_new_box(self, trace, runtime)
+
+    async with make_agent() as agent:
+        trace = await agent.run(GradingTask(tmp_path))
+    assert trace.ok, trace.errors
+    assert trace.reward == 1.0
+    assert not list(tmp_path.iterdir())
+
+
+async def test_grading_twice_in_a_closed_interaction_keeps_the_solver_state(
+    tmp_path, isolated_grading
+):
+    """The trace is complete once closed, but its cleanup runs when the block ends."""
+    task = StateTask(tmp_path)
+    async with make_agent() as agent, agent.provision(task) as runtime:
+        async with agent.interaction(task, runtime=runtime) as interaction:
+            await interaction.close()
+            for _ in range(2):
+                await grade_in_a_new_box(task, interaction.trace, runtime)
+                assert interaction.trace.reward == 1.0
+    assert not list(tmp_path.iterdir())
+
+
 async def interact(task):
     async with make_agent() as agent, agent.interaction(task):
         assert list(task.root.iterdir())
@@ -186,8 +220,7 @@ async def cancel(task):
 async def grade_a_finished_trace(task):
     async with make_agent() as agent, agent.provision(task) as runtime:
         trace = await agent.run(task, runtime=runtime)
-        scoring = vf.ScoringConfig(mode="isolated")
-        await vf.grade_submission(task, trace, runtime, scoring=scoring)
+        await grade_in_a_new_box(task, trace, runtime)
 
 
 async def validate(task):

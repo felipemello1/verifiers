@@ -862,6 +862,8 @@ class Trace(BaseModel, Generic[DataT, StateT, AgentConfigT]):
     """The task and trace copies that isolated grading ran `setup` on, one per attempt."""
     _solver_state: State | None = PrivateAttr(default=None)
     """`state` as it was before isolated grading replaced it."""
+    _cleaned_up: bool = PrivateAttr(default=False)
+    """Whether `cleanup_task` ran for this trace, so that no later one will come."""
     _generation: int = PrivateAttr(default=0)
     """Bumped by `rewind`: the graph is no longer an extension of what it was, so a
     consumer streaming it incrementally starts over."""
