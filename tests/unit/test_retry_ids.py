@@ -71,8 +71,14 @@ async def test_agent_retries_keep_the_trace_id(monkeypatch):
 async def test_a_restore_that_leads_nowhere_is_not_picked_again(monkeypatch):
     """Attempt 1 takes a snapshot and fails. Attempt 2 restores it and fails before its
     first new turn, with an error that no failed model call explains. The next retry
-    starts over instead of restoring the same snapshot again."""
+    starts over instead of restoring the same snapshot again. The task keeps its state for
+    the restore and frees it before starting over."""
     restores: list[str | None] = []
+    cleaned_after: list[int] = []
+
+    class CleanupTask(vf.Task):
+        async def cleanup(self, trace: vf.Trace) -> None:
+            cleaned_after.append(trace.attempt)
 
     class FakeRollout:
         runtime = None
@@ -113,9 +119,10 @@ async def test_a_restore_that_leads_nowhere_is_not_picked_again(monkeypatch):
     monkeypatch.setattr(agent, "_rollout_params", lambda *args: {})
     monkeypatch.setattr(agent, "_checkpointing", lambda: RolloutCheckpointConfig())
 
-    trace = await agent.run(vf.Task(vf.TaskData(idx=0, prompt=None)))
+    trace = await agent.run(CleanupTask(vf.TaskData(idx=0, prompt=None)))
 
     assert restores == [None, "c1", None]
+    assert cleaned_after == [2, 3]
     assert trace.ok and trace.attempt == 3
 
 

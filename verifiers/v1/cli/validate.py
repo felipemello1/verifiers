@@ -36,7 +36,7 @@ from verifiers.v1.runtimes import make_backend
 from verifiers.v1.runtimes.deployment import Deployment
 from verifiers.v1.runtimes.private_network import tool_vms
 from verifiers.v1.state import state_cls
-from verifiers.v1.task import Task, task_key
+from verifiers.v1.task import Task, cleanup_task, task_key
 from verifiers.v1.trace import Trace, TraceTask
 from verifiers.v1.utils.aio import run_shielded
 from verifiers.v1.utils.artifacts import collect
@@ -413,10 +413,14 @@ async def _run_check(task: Task, config: ValidateConfig, mode: str) -> ResultRow
         exc = e
     finally:
         try:
-            if deployment is not None:
-                await deployment.close()
-            else:
-                await backend.stop()
+            try:
+                if deployment is not None:
+                    await deployment.close()
+                else:
+                    await backend.stop()
+            finally:
+                if trace is not None:
+                    await cleanup_task(task, trace)
         except Exception:
             logger.warning(
                 "runtime teardown failed (task %s)", task.data.idx, exc_info=True

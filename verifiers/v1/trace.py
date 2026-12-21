@@ -858,6 +858,12 @@ class Trace(BaseModel, Generic[DataT, StateT, AgentConfigT]):
     _pending: dict[int, list[Message]] = PrivateAttr(default_factory=dict)
     """The messages of the request in flight that no node holds yet (the harness's tool
     results and user turns): a preview for live watchers until the turn commits."""
+    _grading_setups: list[tuple[Task, Trace]] = PrivateAttr(default_factory=list)
+    """The task and trace copies that isolated grading ran `setup` on, one per attempt."""
+    _solver_state: State | None = PrivateAttr(default=None)
+    """`state` as it was before isolated grading replaced it."""
+    _cleaned_up: bool = PrivateAttr(default=False)
+    """Whether `cleanup_task` ran for this trace, so that no later one will come."""
     _generation: int = PrivateAttr(default=0)
     """Bumped by `rewind`: the graph is no longer an extension of what it was, so a
     consumer streaming it incrementally starts over."""

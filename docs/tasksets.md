@@ -109,9 +109,26 @@ Each single-agent rollout runs through five stages:
 4. **Task `finalize`** captures any outputs or state needed for scoring and inspection before tests mutate the workspace.
 5. **Scoring** runs metrics, rewards, and judges, after which the runtime is torn down.
 
-Lifecycle hooks (`setup` and `finalize`) can accept `trace` and `runtime` by parameter name. See the [runtime guide](runtimes.md) for working with files, processes, and network rules, and [verification placement](agent.md#verification-placement) when you want grading to run in a fresh container with selected paths transferred via `TaskData.artifacts`.
+Lifecycle hooks (`setup` and `finalize`) can accept `trace` and `runtime` by parameter name; `cleanup` (below) can accept `trace`. See the [runtime guide](runtimes.md) for working with files, processes, and network rules, and [verification placement](agent.md#verification-placement) when you want grading to run in a fresh container with selected paths transferred via `TaskData.artifacts`.
 
 If you need mutable state during a rollout, such as tracking intermediate values across hooks or tool calls, define a `vf.State` subclass (`Task[YourData, YourState, YourConfig]`) and access it via `trace.state`. Because `trace.state` is ephemeral and not written to disk, anything you want preserved in the saved trace (such as extracted answers, patches, or parsed judge verdicts) should go into `trace.info` as JSON-serializable values.
+
+`trace.state` is freed with its trace. If `setup` creates something on the evaluator host that needs an explicit release, such as a temp directory or a session on a shared server, release it in `cleanup`:
+
+```python
+async def setup(self, trace: vf.Trace) -> None:
+    (SCRATCH / trace.id).mkdir(exist_ok=True)
+
+
+async def cleanup(self, trace: vf.Trace) -> None:
+    shutil.rmtree(SCRATCH / trace.id, ignore_errors=True)
+```
+
+`cleanup` runs after the task's own scoring and before `Env.finalize`. It also runs after a failure or a cancellation, even if `setup` never ran. A retry that starts over cleans up first; a retry that restores a checkpoint keeps the state, because it does not run `setup` again.
+
+With isolated grading, each grading attempt runs `setup` on its own copy of the task, with the same `trace.id`. `cleanup` runs for those copies together with the rollout, so a grading retry still finds what the solver left on the host.
+
+Make `cleanup` idempotent, since one trace can get several calls. Do not use the sandbox in it: the sandbox may already be gone. Set a timeout on network calls, because a cancelled rollout waits for `cleanup` to finish.
 
 Scoring methods are decorated with `@vf.metric` or `@vf.reward(weight=...)`:
 

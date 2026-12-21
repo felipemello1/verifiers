@@ -13,6 +13,7 @@ import copy
 import hashlib
 import inspect
 import json
+import logging
 from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any, ClassVar, Generic, Self
 
@@ -26,9 +27,11 @@ from verifiers.v1.configs.task import TaskConfig
 from verifiers.v1.errors import TaskError, boundary
 from verifiers.v1.state import StateT
 from verifiers.v1.types import Messages, content_text
+from verifiers.v1.utils.aio import run_shielded
 from verifiers.v1.utils.artifacts import MAX_ARTIFACT_BYTES, Artifact
 from verifiers.v1.utils.decorators import (
     discover_decorated,
+    invoke,
     invoke_all,
     seed,
     unseed,
@@ -223,6 +226,17 @@ class Task(Generic[DataT, StateT, ConfigT]):
     async def finalize(self, trace: Trace, runtime: Runtime) -> None:
         return None
 
+    async def cleanup(self, trace: Trace) -> None:
+        """Free what `setup` keeps on the host for this trace, such as a temp directory.
+
+            scored, failed or cancelled         runs after the last attempt
+            retry that starts over              runs before the next `setup`
+            retry that restores a checkpoint    waits, since `setup` does not run again
+            isolated grading                    also runs for each copy that ran `setup`
+
+        Implementations should be idempotent: `setup` may have failed or never run, and
+        those copies share the `trace.id`. The box may already be gone."""
+
     async def stage_verifier(self, trace: Trace, runtime: Runtime) -> None:
         """Prepare trusted verifier-only inputs after artifacts are restored."""
         return
@@ -401,3 +415,35 @@ class Task(Generic[DataT, StateT, ConfigT]):
 
 
 TaskT = TypeVar("TaskT", bound=Task)
+
+
+async def cleanup_task(task: Task, trace: Trace) -> None:
+    """Run `Task.cleanup` for every `setup` of this trace, once nothing needs their state.
+
+        isolated grading    each copy of the task, with its copy of the trace
+        the rollout         `task`, with `trace.state` as it was before grading
+
+    Finishes even if the caller is cancelled, and only logs failures."""
+    solver_trace = (
+        trace
+        if trace._solver_state is None
+        else trace.model_copy(update={"state": trace._solver_state})
+    )
+    setups = [*trace._grading_setups, (task, solver_trace)]
+    trace._grading_setups.clear()
+    trace._solver_state = None
+    trace._cleaned_up = True
+
+    async def clean() -> None:
+        for setup_task, setup_trace in setups:
+            try:
+                await invoke(setup_task.cleanup, {"trace": setup_trace})
+            except Exception as e:
+                logger.warning(
+                    "Failed to clean up task - %s: %s",
+                    type(e).__name__,
+                    e,
+                    exc_info=logger.isEnabledFor(logging.DEBUG),
+                )
+
+    await run_shielded(clean())

@@ -20,7 +20,7 @@ from verifiers.v1.runtimes import (
     RuntimeConfig,
     backend_cls,
 )
-from verifiers.v1.task import Task
+from verifiers.v1.task import Task, cleanup_task
 from verifiers.v1.trace import Error, Trace
 from verifiers.v1.utils.artifacts import restore
 from verifiers.v1.utils.compile import resolve_runtime_config
@@ -336,6 +336,9 @@ async def grade_task(
                     runtime = bind_scoring_env(runtime, policy)
                     await runtime.backend.prepare_setup()
                     if not staged:
+                        # `cleanup_task` cleans this copy with the rollout, since both may
+                        # use the same host state until then.
+                        trace._grading_setups.append((grader, result))
                         await stage_verifier(grader, result, runtime)
                     else:
                         if staged_state is not None:
@@ -374,6 +377,10 @@ async def grade_task(
                             if key in result.info
                         }
                     )
+                # Keep the solver's state for its cleanup: it may hold the path of what
+                # `setup` made.
+                if trace._solver_state is None:
+                    trace._solver_state = trace.state
                 # Cleanup failure must not discard an authoritative completed score.
                 trace.state, trace.rewards, trace.metrics, trace.dropped = (
                     result.state,
@@ -424,6 +431,10 @@ async def grade_submission(
     As in a rollout, the verifier derives from the agent's runtime config on the trace
     (`trace.agent.config.runtime`), not from the solver's resolved one, so the solver
     task's requirements, such as its network policy, don't carry over.
+
+    Grading runs `setup` on copies of the task, which are cleaned up with the trace. The
+    rollout or vf-validate that made the trace does that. If you made it yourself, finish
+    with `cleanup_task(task, trace)` from `verifiers.v1.task`.
     """
     from verifiers.v1.runtimes.deployment import Deployment
 
@@ -445,4 +456,9 @@ async def grade_submission(
         trace.record_error(error)
         raise
     finally:
-        await deployment.close()
+        try:
+            await deployment.close()
+        finally:
+            # No later cleanup will come for a trace that already had its own.
+            if trace._cleaned_up:
+                await cleanup_task(task, trace)
