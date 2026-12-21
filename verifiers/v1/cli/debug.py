@@ -26,7 +26,7 @@ from verifiers.v1.cli.resolve import (
 from verifiers.v1.configs.cli.debug import DebugConfig
 from verifiers.v1.runtimes import ProgramResult, Runtime, make_backend
 from verifiers.v1.state import state_cls
-from verifiers.v1.task import Task
+from verifiers.v1.task import Task, cleanup_task
 from verifiers.v1.trace import AgentInfo, Error, Trace, TraceTask
 from verifiers.v1.utils.compile import resolve_runtime_config
 from verifiers.v1.utils.concurrency import gather_owned
@@ -248,7 +248,10 @@ async def debug_task(task: Task, config: DebugConfig) -> tuple[Trace, bool]:
         trace.split_agent_time()
         trace.info["debug"] = debug
         try:
-            await backend.stop()
+            try:
+                await backend.stop()
+            finally:
+                await cleanup_task(task, trace)
         except asyncio.CancelledError:
             # a task cancellation delivered mid-stop would abort before the caller can
             # persist the trace — absorb it here; the caller re-raises after appending

@@ -49,7 +49,7 @@ from verifiers.v1.runtimes import (
     runtime_is_local,
 )
 from verifiers.v1.session import RolloutLimits
-from verifiers.v1.task import Task
+from verifiers.v1.task import Task, cleanup_task
 from verifiers.v1.trace import Checkpoint, Error, Trace
 from verifiers.v1.types import (
     AssistantMessage,
@@ -898,6 +898,14 @@ class Agent:
         # state (RLM's skill home) is the one a restored box holds.
         params = self._rollout_params(task, runtime, dict(tools or {}), route)
         attempt = 0
+
+        def minted(new: Trace) -> None:
+            # Known before the attempt's first await, so a cancelled one is cleaned up too.
+            nonlocal trace
+            trace = new
+            if on_trace is not None:
+                on_trace(new)
+
         with scope(trace=short_id(trace_id), agent=self._log_name):
             try:
                 while True:
@@ -913,10 +921,13 @@ class Agent:
                         if restoring_from is not None
                         else 0
                     )
+                    if trace is not None and restoring_from is None:
+                        # Starting over: this attempt runs `setup` again.
+                        await cleanup_task(task, trace)
                     run = await self._run_once(
                         task,
                         params,
-                        on_trace,
+                        minted,
                         collect_artifacts,
                         on_score,
                         handle,
@@ -1033,27 +1044,32 @@ class Agent:
                     await asyncio.sleep(delay)
                     attempt += 1
             finally:
-                # The run is final (or cancelled): delete every snapshot left. Every box
-                # is gone by now, so the platform refuses none of them.
-                drop = [
-                    snapshot
-                    for snapshot_id, snapshot in sorted(snapshots.items())
-                    if snapshot_id not in deleted
-                ]
-                if drop and run is not None and run.runtime is not None:
-                    try:
-                        run.record_deleted(
-                            await run_shielded(
-                                run.runtime.backend.discard_snapshots(drop)
+                # The run is final (or cancelled).
+                try:
+                    if trace is not None:
+                        await cleanup_task(task, trace)
+                finally:
+                    # Delete every snapshot left. Every box is gone by now, so the
+                    # platform refuses none of them.
+                    drop = [
+                        snapshot
+                        for snapshot_id, snapshot in sorted(snapshots.items())
+                        if snapshot_id not in deleted
+                    ]
+                    if drop and run is not None and run.runtime is not None:
+                        try:
+                            run.record_deleted(
+                                await run_shielded(
+                                    run.runtime.backend.discard_snapshots(drop)
+                                )
                             )
-                        )
-                    except Exception as e:
-                        logger.warning(
-                            "Failed to discard snapshots - %s: %s",
-                            type(e).__name__,
-                            e,
-                            exc_info=logger.isEnabledFor(logging.DEBUG),
-                        )
+                        except Exception as e:
+                            logger.warning(
+                                "Failed to discard snapshots - %s: %s",
+                                type(e).__name__,
+                                e,
+                                exc_info=logger.isEnabledFor(logging.DEBUG),
+                            )
         assert trace is not None and run is not None
         for node in trace.nodes:
             node.renderer_token_ids = None
@@ -1212,23 +1228,26 @@ class Agent:
                 **params,
             )
             interaction = Interaction(run, gate=self._gate)
-            async with self._gate or nullcontext():
-                opened = await run.open()
-                if not opened and (failure := run.failure) is not None:
-                    await run.close()
-                    raise failure
             try:
-                yield interaction
-            except Exception as e:
-                run.fail(e)
-                raise
-            except BaseException:
-                await interaction._cancel_deliveries()
-                await run_shielded(run.abort())
-                raise
+                async with self._gate or nullcontext():
+                    opened = await run.open()
+                    if not opened and (failure := run.failure) is not None:
+                        await run.close()
+                        raise failure
+                try:
+                    yield interaction
+                except Exception as e:
+                    run.fail(e)
+                    raise
+                except BaseException:
+                    await interaction._cancel_deliveries()
+                    await run_shielded(run.abort())
+                    raise
+                finally:
+                    if not run.closed:
+                        await interaction.close()
             finally:
-                if not run.closed:
-                    await interaction.close()
+                await cleanup_task(task, run.trace)
 
     def _rollout_params(
         self,

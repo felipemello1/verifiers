@@ -113,6 +113,19 @@ Lifecycle hooks (`setup` and `finalize`) can accept `trace` and `runtime` by par
 
 If you need mutable state during a rollout, such as tracking intermediate values across hooks or tool calls, define a `vf.State` subclass (`Task[YourData, YourState, YourConfig]`) and access it via `trace.state`. Because `trace.state` is ephemeral and not written to disk, anything you want preserved in the saved trace (such as extracted answers, patches, or parsed judge verdicts) should go into `trace.info` as JSON-serializable values.
 
+`trace.state` is freed with its trace. If `setup` creates something on the evaluator host that needs an explicit release, such as a temp directory or a session on a shared server, release it in `cleanup`:
+
+```python
+async def setup(self, trace: vf.Trace) -> None:
+    (SCRATCH / trace.id).mkdir(exist_ok=True)
+
+
+async def cleanup(self, trace: vf.Trace) -> None:
+    shutil.rmtree(SCRATCH / trace.id, ignore_errors=True)
+```
+
+`cleanup` runs after scoring, and also after a failure or a cancellation, even if `setup` never ran. A retry that starts over cleans up first; a retry that restores a checkpoint keeps the state, because it does not run `setup` again. With isolated grading, `setup` also runs on a copy of the task, and `cleanup` runs on that copy when its grading attempt ends. Make `cleanup` idempotent, and do not use the sandbox in it: the sandbox may already be gone.
+
 Scoring methods are decorated with `@vf.metric` or `@vf.reward(weight=...)`:
 
 - `@vf.metric` records an observational measurement on the trace without affecting the reward.

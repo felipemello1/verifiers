@@ -20,7 +20,7 @@ from verifiers.v1.runtimes import (
     RuntimeConfig,
     backend_cls,
 )
-from verifiers.v1.task import Task
+from verifiers.v1.task import Task, cleanup_task
 from verifiers.v1.trace import Error, Trace
 from verifiers.v1.utils.artifacts import restore
 from verifiers.v1.utils.compile import resolve_runtime_config
@@ -322,6 +322,9 @@ async def grade_task(
                 raise TimeoutError("scoring budget exhausted")
             async with AsyncExitStack() as stack:
                 grader, result = copy.deepcopy(task), _copy_trace_for_grading(trace)
+                if not staged:
+                    # Staging runs `setup` on this copy too.
+                    stack.push_async_callback(cleanup_task, grader, result)
                 async with (
                     asyncio.timeout_at(deadline),
                     asyncio.timeout(timeouts.setup),

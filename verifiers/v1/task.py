@@ -26,6 +26,7 @@ from verifiers.v1.configs.task import TaskConfig
 from verifiers.v1.errors import TaskError, boundary
 from verifiers.v1.state import StateT
 from verifiers.v1.types import Messages, content_text
+from verifiers.v1.utils.aio import run_shielded
 from verifiers.v1.utils.artifacts import MAX_ARTIFACT_BYTES, Artifact
 from verifiers.v1.utils.decorators import (
     discover_decorated,
@@ -223,6 +224,16 @@ class Task(Generic[DataT, StateT, ConfigT]):
     async def finalize(self, trace: Trace, runtime: Runtime) -> None:
         return None
 
+    async def cleanup(self, trace: Trace) -> None:
+        """Free what `setup` keeps on the host for this trace, such as a temp directory.
+
+            scored, failed or cancelled         runs after the last attempt
+            retry that starts over              runs before the next `setup`
+            retry that restores a checkpoint    waits, since `setup` does not run again
+
+        Implementations should be idempotent: `setup` may have failed or never run. The
+        box may already be gone."""
+
     async def stage_verifier(self, trace: Trace, runtime: Runtime) -> None:
         """Prepare trusted verifier-only inputs after artifacts are restored."""
         return
@@ -401,3 +412,12 @@ class Task(Generic[DataT, StateT, ConfigT]):
 
 
 TaskT = TypeVar("TaskT", bound=Task)
+
+
+async def cleanup_task(task: Task, trace: Trace) -> None:
+    """Run `Task.cleanup` to its end, even if the caller is cancelled. A failure is only
+    logged: the trace is already final."""
+    try:
+        await run_shielded(task.cleanup(trace))
+    except Exception:
+        logger.warning("Failed to clean up task", exc_info=True)
