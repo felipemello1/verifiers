@@ -93,6 +93,10 @@ class Harness(ABC, Generic[ConfigT]):
     that installs and drives a third-party program — on the host (subprocess) it
     leaks host state (auth, config, processes) both ways. Only the minimal
     in-house loops (`bash`, `null`) override to False."""
+    RUNS_IN_PROCESS: ClassVar[bool] = False
+    """Whether `launch` runs the agent loop in this process and sends only commands to the
+    runtime. `endpoint` and `tool_interception_url` are then loopback URLs on this host;
+    `mcp_urls` are still the ones a program inside the runtime uses."""
 
     SUPPORTS_MEMORY_RESTORE: ClassVar[bool] = False
     """Whether a box restored from a memory snapshot continues this harness: its
@@ -377,9 +381,9 @@ copy_failed=$(
         env its program needs (the compact harness sets OPENAI_*).
 
         The interception is the contract, not the process: a harness may run its
-        loop in-process instead of launching a program, as long as every model call
-        goes through `endpoint` + `secret` — it then returns a synthetic success
-        `ProgramResult`, and the trace is the record of what ran."""
+        loop in-process (`RUNS_IN_PROCESS`) instead of launching a program, as long as
+        every model call goes through `endpoint` + `secret` — it then returns a synthetic
+        success `ProgramResult`, and the trace is the record of what ran."""
 
 
 class HarnessSession:

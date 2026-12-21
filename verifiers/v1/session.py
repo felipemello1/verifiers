@@ -408,6 +408,9 @@ class RolloutSession:
     keepalive connection pool instead of opening its own."""
     proxy_mcp: MCPProxy | None = field(default=None, repr=False)
     """Register a host MCP backend on this session's interception server while serving."""
+    loopback_url: str = ""
+    """The interception server's base URL on this host, set at `register`. Unlike the
+    tunnel's URL, it stays valid when the server replaces its tunnel."""
     reroute: Callable[[str], Awaitable[None]] | None = field(default=None, repr=False)
     """Point everything this rollout reaches the interception server through at a new
     base URL (the server replaced its tunnel). None when the rollout cannot move: its

@@ -528,10 +528,11 @@ class InterceptionServer(Interception):
 
     def register(self, session: RolloutSession) -> tuple[str, str]:
         """Register separate capabilities for model inference and private task state, and
-        assign the session its server-owned model client."""
+        assign the session its server-owned model client and this server's loopback URL."""
         if not self.healthy:
             raise TunnelError("interception tunnel lost")
         session.client = self._client(session.ctx.client)
+        session.loopback_url = f"http://127.0.0.1:{self.port}"
         model_secret = secrets.token_urlsafe(16)
         state_secret = secrets.token_urlsafe(16)
         self.sessions[model_secret] = session

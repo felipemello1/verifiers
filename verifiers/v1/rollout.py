@@ -866,8 +866,15 @@ class Rollout:
                             }
                         )
                     if not self._session.stopped:
+                        # An in-process harness calls the server from the host, where the
+                        # runtime's route to it may not work.
+                        session_base = (
+                            self._session.loopback_url
+                            if self.harness.RUNS_IN_PROCESS
+                            else harness_base
+                        )
                         session_kwargs = (
-                            {"tool_interception_url": f"{harness_base}/tool"}
+                            {"tool_interception_url": f"{session_base}/tool"}
                             if self.harness.SUPPORTS_TOOL_INTERCEPTION
                             and (
                                 self._session.request_interceptors
@@ -879,8 +886,11 @@ class Rollout:
                             self.route.ctx,
                             self.trace,
                             self._agent_runtime,
-                            self._endpoint,
+                            f"{session_base}/v1",
                             self._secret,
+                            # TODO: give an in-process harness host URLs for its tool
+                            # servers, so that it can use them on Docker. `serve_tools`
+                            # has to build a second set, and no such harness uses MCP yet.
                             self._urls,
                             harness_data,
                             **session_kwargs,
